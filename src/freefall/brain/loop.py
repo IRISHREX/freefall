@@ -45,6 +45,7 @@ from ..redact import error_text
 from ..safety.gate import AX_FOCUS_FAILED, FOCUS_KEYS, MODIFIER_KEYS, SafetyGate, Verdict, leaves_field_at
 from ..safety.killswitch import KillSwitch
 from ..tasks import TaskStore
+from ..core import AgentStrategy, AgentTurnContext, DefaultAgentStrategy, MemoryProvider, TaskEngine
 from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
@@ -252,8 +253,14 @@ class Brain:
         pointer=None,
         elements=None,
         app_notes=None,
+        memory: MemoryProvider | None = None,
+        task_engine: TaskEngine | None = None,
+        agent_strategy: AgentStrategy | None = None,
     ):
         self.provider = provider
+        self.memory = memory
+        self.task_engine = task_engine
+        self.agent_strategy = agent_strategy or (DefaultAgentStrategy() if (memory or task_engine) else None)
         # The user's per-app notes (app_notes.AppNotes); None = none sent.
         self.app_notes = app_notes
         # Pointer lane for `point "..."` lines; None = not available here.
@@ -1223,6 +1230,17 @@ class Brain:
             )
         cursor_px = self._cursor_px(frame)
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
+        turn_hints = list(self.hints)
+        if self.agent_strategy is not None:
+            ctx = AgentTurnContext(
+                goal=self.task,
+                turn_index=turn,
+                max_turns=self.cfg.max_turns,
+                platform=self.platform,
+                dry_run=self.cfg.dry_run,
+                active_task=self.task_engine.active_task() if self.task_engine else None,
+            )
+            turn_hints.extend(self.agent_strategy.prepare_context(ctx, memory=self.memory))
         parts = dict(
             task=self.task,
             frame=frame,
@@ -1235,7 +1253,7 @@ class Brain:
             notes=self.tasks.notes(a.id) if a and a.status != "done" else [],  # notes(None) includes every task
             transcript=self.transcript,
             cursor_px=cursor_px,
-            hints=self.hints,
+            hints=turn_hints,
             dry_run=self.cfg.dry_run,
             space=self.space,
             elements=table.lines(self.space) if table else None,

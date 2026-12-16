@@ -14,7 +14,14 @@ from dotenv import dotenv_values
 
 DEFAULT_PROVIDER = "gemini:gemini-3.1-flash-lite"
 DEFAULT_DECIDER = "local"
-DEFAULT_STT = "openai:gpt-4o-mini-transcribe"
+DEFAULT_STT = "parakeet:v3"
+STT_PRESETS = (
+    "parakeet:v3",
+    "whisper:small",
+    "openai:gpt-4o-mini-transcribe",
+    "deepgram",
+    "whisper-local",
+)
 PROVIDER_PRESETS = (
     "gemini:gemini-3.1-flash-lite",
     "openrouter:google/gemini-3.1-flash-lite",
@@ -175,8 +182,8 @@ class FreefallFloatingApp:
         self.key_entry.grid(row=2, column=1, padx=8, pady=4, sticky="ew")
 
         ctk.CTkLabel(self.settings_frame, text="STT:").grid(row=3, column=0, padx=8, pady=4, sticky="w")
-        self.stt_entry = ctk.CTkEntry(self.settings_frame, placeholder_text=DEFAULT_STT)
-        self.stt_entry.insert(0, DEFAULT_STT)
+        self.stt_var = ctk.StringVar(value=DEFAULT_STT)
+        self.stt_entry = ctk.CTkComboBox(self.settings_frame, values=list(STT_PRESETS), variable=self.stt_var)
         self.stt_entry.grid(row=3, column=1, padx=8, pady=4, sticky="ew")
 
         ctk.CTkButton(self.settings_frame, text="Save .env", command=self._save_settings, height=28).grid(

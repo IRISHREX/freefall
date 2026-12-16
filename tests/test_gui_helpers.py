@@ -51,5 +51,6 @@ def test_build_run_command():
         stt="whisper-local",
     )
     assert "--live" in cmd_voice
+    assert "--yes-live" in cmd_voice
     assert "--voice" in cmd_voice
     assert "--stt" in cmd_voice and "whisper-local" in cmd_voice

@@ -75,6 +75,7 @@ def build_run_command(
     text: str = "",
     voice: bool = False,
     stt: str = DEFAULT_STT,
+    debug: bool = False,
 ) -> list[str]:
     """Construct the `freefall.cli run` command list."""
     cmd = [
@@ -89,7 +90,7 @@ def build_run_command(
         decider.strip() or DEFAULT_DECIDER,
     ]
     if mode == "live":
-        cmd.append("--live")
+        cmd.extend(["--live", "--yes-live"])
     else:
         cmd.append("--dry-run")
 
@@ -121,8 +122,8 @@ class FreefallFloatingApp:
 
         self.root = ctk.CTk()
         self.root.title("Freefall Floating Companion")
-        self.root.geometry("430x600+40+80")
-        self.root.minsize(320, 150)
+        self.root.geometry("430x620+40+80")
+        self.root.minsize(320, 155)
         self.root.attributes("-topmost", True)
 
         self._build_ui()
@@ -131,7 +132,7 @@ class FreefallFloatingApp:
     def _build_ui(self) -> None:
         ctk = self._ctk
         self.root.grid_columnconfigure(0, weight=1)
-        self.root.grid_rowconfigure(3, weight=1)
+        self.root.grid_rowconfigure(4, weight=1)
 
         # --- Top floating toolbar ---
         top = ctk.CTkFrame(self.root, corner_radius=10)
@@ -147,17 +148,28 @@ class FreefallFloatingApp:
             text="Float",
             variable=self.topmost_var,
             command=self._toggle_topmost,
-            width=60,
+            width=56,
             checkbox_width=18,
             checkbox_height=18,
         )
         self.topmost_chk.grid(row=0, column=1, sticky="w", padx=4)
 
-        ctk.CTkButton(top, text="◀", width=28, command=lambda: self._snap("left")).grid(row=0, column=2, padx=2)
-        ctk.CTkButton(top, text="▶", width=28, command=lambda: self._snap("right")).grid(row=0, column=3, padx=2)
+        self.debug_var = ctk.BooleanVar(value=False)
+        self.debug_chk = ctk.CTkCheckBox(
+            top,
+            text="Debug",
+            variable=self.debug_var,
+            width=60,
+            checkbox_width=18,
+            checkbox_height=18,
+        )
+        self.debug_chk.grid(row=0, column=2, sticky="w", padx=2)
+
+        ctk.CTkButton(top, text="◀", width=28, command=lambda: self._snap("left")).grid(row=0, column=3, padx=2)
+        ctk.CTkButton(top, text="▶", width=28, command=lambda: self._snap("right")).grid(row=0, column=4, padx=2)
         self.compact_btn = ctk.CTkButton(top, text="Cloud", width=56, command=self._toggle_compact)
-        self.compact_btn.grid(row=0, column=4, padx=2)
-        ctk.CTkButton(top, text="⚙", width=32, command=self._toggle_settings).grid(row=0, column=5, padx=(2, 6))
+        self.compact_btn.grid(row=0, column=5, padx=2)
+        ctk.CTkButton(top, text="⚙", width=32, command=self._toggle_settings).grid(row=0, column=6, padx=(2, 6))
 
         # --- Collapsible Settings Drawer ---
         self.settings_frame = ctk.CTkFrame(self.root, corner_radius=10)
@@ -210,9 +222,26 @@ class FreefallFloatingApp:
         )
         self.stop_btn.grid(row=1, column=2, padx=(4, 8), pady=(0, 8), sticky="ew")
 
+        # --- Interactive Confirmation Bar (for live-mode safety prompts) ---
+        self.confirm_frame = ctk.CTkFrame(self.root, corner_radius=8, fg_color="#1e293b")
+        self.confirm_frame.grid(row=3, column=0, sticky="ew", padx=8, pady=(2, 2))
+        self.confirm_frame.grid_columnconfigure(0, weight=1)
+        self.confirm_lbl = ctk.CTkLabel(
+            self.confirm_frame, text="Confirm action:", font=("Segoe UI", 11), text_color="#cbd5e1"
+        )
+        self.confirm_lbl.grid(row=0, column=0, padx=(8, 4), pady=4, sticky="w")
+        self.yes_btn = ctk.CTkButton(
+            self.confirm_frame, text="✓ Yes", width=64, height=26, fg_color="#16a34a", command=lambda: self._send_stdin("y")
+        )
+        self.yes_btn.grid(row=0, column=1, padx=3, pady=4)
+        self.no_btn = ctk.CTkButton(
+            self.confirm_frame, text="✕ No", width=64, height=26, fg_color="#dc2626", command=lambda: self._send_stdin("n")
+        )
+        self.no_btn.grid(row=0, column=2, padx=(3, 8), pady=4)
+
         # --- Live Action Log ---
         self.log_box = ctk.CTkTextbox(self.root, font=("Consolas", 11), wrap="word")
-        self.log_box.grid(row=3, column=0, sticky="nsew", padx=8, pady=(4, 8))
+        self.log_box.grid(row=4, column=0, sticky="nsew", padx=8, pady=(4, 8))
         self._append_log(f"Loaded .env: {self.env_path} (GEMINI_API_KEY={'set' if self.env_vars.get('GEMINI_API_KEY') else 'missing'})\n")
 
     def _toggle_topmost(self) -> None:
@@ -231,14 +260,16 @@ class FreefallFloatingApp:
         self._compact = not self._compact
         if self._compact:
             self.log_box.grid_remove()
+            self.confirm_frame.grid_remove()
             self.settings_frame.grid_remove()
             self._settings_open = False
             self.compact_btn.configure(text="Expand")
             self.root.geometry("360x155")
         else:
-            self.log_box.grid(row=3, column=0, sticky="nsew", padx=8, pady=(4, 8))
+            self.confirm_frame.grid(row=3, column=0, sticky="ew", padx=8, pady=(2, 2))
+            self.log_box.grid(row=4, column=0, sticky="nsew", padx=8, pady=(4, 8))
             self.compact_btn.configure(text="Cloud")
-            self.root.geometry("430x600")
+            self.root.geometry("430x620")
 
     def _toggle_settings(self) -> None:
         if self._compact:
@@ -269,6 +300,15 @@ class FreefallFloatingApp:
             self.run_btn.configure(state="normal")
             self.mic_btn.configure(state="normal")
 
+    def _send_stdin(self, answer: str) -> None:
+        if self._proc is not None and self._proc.poll() is None and self._proc.stdin is not None:
+            try:
+                self._proc.stdin.write(answer + "\n")
+                self._proc.stdin.flush()
+                self._append_log(f"> sent '{answer}'\n")
+            except OSError as exc:
+                self._append_log(f"[stdin error: {exc}]\n")
+
     def _launch(self, cmd: list[str]) -> None:
         if self._proc is not None and self._proc.poll() is None:
             self._append_log("A run is already active. Click Stop first.\n")
@@ -277,14 +317,20 @@ class FreefallFloatingApp:
         env.update(load_env_into_dict(self.env_path))
         if self.key_entry.get().strip():
             env["GEMINI_API_KEY"] = self.key_entry.get().strip()
+        if self.debug_var.get():
+            env["FREEFALL_DEBUG"] = "1"
+            env["PYTHONUNBUFFERED"] = "1"
 
         self._set_running(True)
+        if self.debug_var.get():
+            self._append_log(f"\n[DEBUG] mode={self.mode_var.get()} provider={self.provider_var.get()} stt={self.stt_var.get()}\n")
         self._append_log(f"\n$ {' '.join(cmd[3:])}\n")
 
         def worker() -> None:
             try:
                 proc = subprocess.Popen(
                     cmd,
+                    stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
@@ -314,6 +360,7 @@ class FreefallFloatingApp:
             decider=DEFAULT_DECIDER,
             mode=self.mode_var.get(),
             text=text,
+            debug=self.debug_var.get(),
         )
         self._launch(cmd)
 
@@ -325,6 +372,7 @@ class FreefallFloatingApp:
             mode=self.mode_var.get(),
             voice=True,
             stt=self.stt_entry.get(),
+            debug=self.debug_var.get(),
         )
         self._launch(cmd)
 
